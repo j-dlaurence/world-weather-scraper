@@ -8,7 +8,7 @@ A Code the Dream web scraping capstone project. It scrapes current weather condi
 |---|---------|--------------|--------|
 | 1 | `scrape_weather.py` | Selenium scraper: overview table plus each city's detail page → `data/weather_raw.csv` | Done |
 | 2 | `clean_weather.py` | Cleans and transforms the raw data → `data/weather_clean.csv` | Done |
-| 3 | SQLite import + command-line queries | Loads the cleaned CSV into a database | Coming next |
+| 3 | `load_weather_db.py` | Loads the raw and cleaned CSVs into SQLite → `data/weather.db` | In progress |
 | 4 | Streamlit dashboard | Interactive charts | Coming next |
 
 ## Setup
@@ -30,6 +30,7 @@ pip install -r requirements.txt
 python scrape_weather.py              # full run: overview + ~140 city pages, about 7-8 minutes
 python scrape_weather.py --limit 10   # quick test: overview + first 10 city pages
 python clean_weather.py               # clean the raw data and print before/after summaries
+python load_weather_db.py             # import both CSVs into data/weather.db (safe to re-run)
 ```
 
 Each scrape **appends** a new snapshot to `data/weather_raw.csv`, so running it at different times of day builds up a history. Cities scraped in the last 45 minutes are skipped, and the same report is never stored twice.
@@ -50,6 +51,16 @@ Each scrape **appends** a new snapshot to `data/weather_raw.csv`, so running it 
 6. Parse report times and local hours; add `is_daytime`
 7. Group temperatures into bands for charting
 8. Print before/after snapshots and first groupings (cities per temperature band, averages by sky type, warmest and coldest cities)
+
+## Database (`load_weather_db.py`)
+
+| Table | Contents |
+|-------|----------|
+| `raw_weather` | The raw scrape exactly as scraped (all text), replaced on each run |
+| `cities` | One row per city: city, country, link. `UNIQUE (city, country)` |
+| `observations` | One row per weather report, with `city_id` as a foreign key to `cities`. `UNIQUE (city_id, latest_report)` |
+
+`cities` → `observations` is one-to-many: each city collects many reports as the scraper is re-run. The UNIQUE constraints plus `INSERT OR IGNORE` mean re-running the import adds only new reports and never duplicates. Foreign keys are switched on with `PRAGMA foreign_keys = 1`.
 
 ## Scraping responsibly
 
