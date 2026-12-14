@@ -7,6 +7,10 @@ Tables:
     cities        - one row per city (city, country, link to its page)
     observations  - one row per weather report, linked to its city by a foreign key
 
+Views (saved queries the dashboard can read like tables):
+    latest_weather    - each city's most recent report (ROW_NUMBER window function)
+    country_summary   - averages per country, for countries with 2+ cities (GROUP BY + HAVING)
+
 cities -> observations is one-to-many: each city has many reports over time, so the
 foreign key (city_id) lives in observations. A report is identified by its city and
 the time of the report, so re-running the import never stores the same report twice,
@@ -81,6 +85,44 @@ def create_tables(cursor):
     """)
 
 
+def create_indexes_and_views(cursor):
+    # Dashboard filters by country and by report time, so index those lookups.
+    # (UNIQUE (city_id, latest_report) already gives us an index on city_id.)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_obs_report ON observations (latest_report)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_cities_country ON cities (country)")
+
+    # DROP + CREATE so a changed view definition takes effect on the next run
+    cursor.execute("DROP VIEW IF EXISTS latest_weather")
+    cursor.execute("""
+    CREATE VIEW latest_weather AS
+    SELECT city, country, sky, feel, temperature_c, feels_like_c, humidity_pct,
+           wind_kmh, temp_band, is_precipitating, latest_report
+    FROM (
+        SELECT c.city, c.country, o.*,
+               ROW_NUMBER() OVER (PARTITION BY o.city_id
+                                  ORDER BY o.latest_report DESC) AS rn
+        FROM observations o
+        JOIN cities c ON o.city_id = c.city_id
+    )
+    WHERE rn = 1
+    """)
+
+    cursor.execute("DROP VIEW IF EXISTS country_summary")
+    cursor.execute("""
+    CREATE VIEW country_summary AS
+    SELECT country,
+           COUNT(*)                        AS cities,
+           ROUND(AVG(temperature_c), 1)    AS avg_temp_c,
+           MIN(temperature_c)              AS min_temp_c,
+           MAX(temperature_c)              AS max_temp_c,
+           ROUND(AVG(humidity_pct), 0)     AS avg_humidity_pct,
+           SUM(is_precipitating)           AS cities_with_precip
+    FROM latest_weather
+    GROUP BY country
+    HAVING COUNT(*) >= 2
+    """)
+
+
 def load_raw(conn):
     """The raw table is just a copy of the CSV, so pandas can create it."""
     raw = pd.read_csv(RAW_CSV, dtype=str)
@@ -132,10 +174,15 @@ def check(conn):
     print("\nWarmest 5 reports in the database:")
     print(pd.read_sql_query(sql, conn).to_string(index=False))
 
-    print("\nRows per table:")
-    for table in ["raw_weather", "cities", "observations"]:
+    print("\nCountries with 2+ cities, warmest first (country_summary view):")
+    print(pd.read_sql_query(
+        "SELECT * FROM country_summary ORDER BY avg_temp_c DESC LIMIT 8", conn
+    ).to_string(index=False))
+
+    print("\nRows per table / view:")
+    for table in ["raw_weather", "cities", "observations", "latest_weather", "country_summary"]:
         count = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
-        print(f"  {table:<13} {count}")
+        print(f"  {table:<16} {count}")
 
 
 def main():
@@ -145,6 +192,7 @@ def main():
             conn.execute("PRAGMA foreign_keys = 1")
             cursor = conn.cursor()
             create_tables(cursor)
+            create_indexes_and_views(cursor)
 
             raw_count = load_raw(conn)
             print(f"raw_weather: loaded {raw_count} rows from {RAW_CSV.name}")
