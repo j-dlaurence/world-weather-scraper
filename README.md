@@ -2,6 +2,8 @@
 
 A Code the Dream web scraping capstone project. It scrapes current weather conditions for about 140 world cities from [timeanddate.com](https://www.timeanddate.com/weather/), cleans the data with pandas, stores it in SQLite and shows it in an interactive Streamlit dashboard.
 
+![World Weather Dashboard: rankings tab with sidebar filters](docs/dashboard.png)
+
 ## Project stages
 
 | # | Program | What it does | Status |
