@@ -1,6 +1,8 @@
 # World Weather Scraper
 
-A Code the Dream web scraping capstone project. It scrapes current weather conditions for about 140 world cities from [timeanddate.com](https://www.timeanddate.com/weather/), cleans the data with pandas, and (in later stages) stores it in SQLite and shows it in an interactive Streamlit dashboard.
+A Code the Dream web scraping capstone project. It scrapes current weather conditions for about 140 world cities from [timeanddate.com](https://www.timeanddate.com/weather/), cleans the data with pandas, stores it in SQLite and shows it in an interactive Streamlit dashboard.
+
+![World Weather Dashboard: rankings tab with sidebar filters](docs/dashboard.png)
 
 ## Project stages
 
@@ -9,7 +11,7 @@ A Code the Dream web scraping capstone project. It scrapes current weather condi
 | 1 | `scrape_weather.py` | Selenium scraper: overview table plus each city's detail page → `data/weather_raw.csv` | Done |
 | 2 | `clean_weather.py` | Cleans and transforms the raw data → `data/weather_clean.csv` | Done |
 | 3 | `load_weather_db.py` | Loads the raw and cleaned CSVs into SQLite → `data/weather.db` | Done |
-| 4 | Streamlit dashboard | Interactive charts | Coming next |
+| 4 | `streamlit_app.py` | Interactive Streamlit dashboard reading `data/weather.db` | Done |
 
 ## Setup
 
@@ -31,7 +33,10 @@ python scrape_weather.py              # full run: overview + ~140 city pages, ab
 python scrape_weather.py --limit 10   # quick test: overview + first 10 city pages
 python clean_weather.py               # clean the raw data and print before/after summaries
 python load_weather_db.py             # import both CSVs into data/weather.db (safe to re-run)
+streamlit run streamlit_app.py        # open the dashboard at http://localhost:8501
 ```
+
+The database is committed, so the dashboard runs straight after `pip install` without scraping first.
 
 Each scrape **appends** a new snapshot to `data/weather_raw.csv`, so running it at different times of day builds up a history. Cities scraped in the last 45 minutes are skipped, and the same report is never stored twice.
 
@@ -65,9 +70,26 @@ Each scrape **appends** a new snapshot to `data/weather_raw.csv`, so running it 
 | `latest_weather` | Each city's most recent report, picked with `ROW_NUMBER() OVER (PARTITION BY city_id ORDER BY latest_report DESC)` |
 | `country_summary` | Average, min and max temperature, humidity and rain count per country, for countries with 2+ cities (`GROUP BY` + `HAVING`) |
 
+
 Indexes on `observations(latest_report)` and `cities(country)` speed up the dashboard's filters.
 
 The UNIQUE constraints plus `INSERT OR IGNORE` mean re-running the import adds only new reports and never duplicates. Foreign keys are switched on with `PRAGMA foreign_keys = 1`.
+
+## Dashboard (`streamlit_app.py`)
+
+**Sidebar filters** (every number and chart responds to them): snapshot (a single scraper run, or each city's newest report), °C/°F, countries, temperature range, sky conditions, rain/snow only, and local day or night.
+
+**Top row:** cities shown, average temperature, warmest and coldest city, and the share with rain or snow.
+
+| Tab | What it shows |
+|-----|---------------|
+| World map | Choropleth of average temperature per country, with the cities listed on hover |
+| Rankings | Top-N warmest or coldest cities (actual or feels-like, N set by a slider), plus the `country_summary` view |
+| Conditions | Temperature vs humidity scatter (colour by band, sky or day/night; dot size = wind), cities per sky type, and a temperature histogram split by day and night |
+| Change over time | Temperature lines across snapshots for chosen cities, and the 15 biggest swings |
+| Data | The filtered rows as a table, with a CSV download |
+
+Data is read once with `pd.read_sql_query` and cached with `@st.cache_data`, so changing a filter only re-filters the DataFrame in memory.
 
 ## Scraping responsibly
 
